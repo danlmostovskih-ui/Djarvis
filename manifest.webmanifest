@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Djarvis — личный помощник",
+  "short_name": "Djarvis",
+  "description": "Чат, личная память, задачи, питание и привычки.",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101827",
+  "theme_color": "#101827",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
