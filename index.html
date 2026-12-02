@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>Djarvis — личный помощник</title>
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #101827;
+      color: #edf2f7;
+      font-family: system-ui, sans-serif;
+      line-height: 1.5;
+    }
+    main { max-width: 860px; margin: auto; padding: 24px 16px; }
+    h1 { margin: 0; font-size: 34px; }
+    h2 { margin-top: 0; font-size: 22px; }
+    .muted { color: #b5c2d6; }
+    .card {
+      margin-top: 20px;
+      padding: 20px;
+      background: #192438;
+      border: 1px solid #34445e;
+      border-radius: 18px;
+    }
+    label { display: block; margin-bottom: 8px; }
+    input[type="text"], textarea {
+      width: 100%;
+      padding: 13px;
+      border: 1px solid #657893;
+      border-radius: 10px;
+      background: #101827;
+      color: white;
+      font: inherit;
+    }
+    textarea { min-height: 160px; resize: vertical; }
+    button {
+      min-height: 44px;
+      padding: 10px 16px;
+      border: 0;
+      border-radius: 10px;
+      background: #a4e6d0;
+      color: #10251e;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary { background: #34445e; color: white; }
+    button.danger { background: #57303b; color: #ffe0e6; }
+    button:focus-visible, input:focus-visible, textarea:focus-visible {
+      outline: 3px solid #a4e6d0;
+      outline-offset: 3px;
+    }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .row input[type="text"] { flex: 1; min-width: 180px; }
+    ul { padding: 0; list-style: none; }
+    .task {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 14px 0;
+      border-bottom: 1px solid #34445e;
+    }
+    .task input { width: 24px; height: 24px; cursor: pointer; }
+    .task span { flex: 1; min-width: 130px; overflow-wrap: anywhere; }
+    .task.done span { text-decoration: line-through; color: #a2b0c3; }
+    .task button { font-size: 14px; }
+    #status {
+      min-height: 28px;
+      margin-top: 16px;
+      color: #a4e6d0;
+      overflow-wrap: anywhere;
+    }
+    #status.error { color: #ffb6c1; }
+    .spacing { margin-top: 12px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+
+<body>
+  <main>
+    <header>
+      <h1>Djarvis</h1>
+      <p class="muted">Личный помощник: задачи и память.</p>
+    </header>
+
+    <section class="card">
+      <h2>Статус помощника</h2>
+      <p>
+        ИИ пока не подключён. Сейчас работают задачи,
+        сохранение сведений и резервные копии.
+      </p>
+      <p class="muted">
+        Данные хранятся только в этом браузере на этом устройстве.
+        Синхронизации между телефоном и планшетом пока нет.
+      </p>
+    </section>
+
+    <div id="status" role="status" aria-live="polite"></div>
+
+    <section class="card">
+      <h2>Мои задачи</h2>
+
+      <form id="taskForm">
+        <label for="taskInput">Что нужно сделать?</label>
+        <div class="row">
+          <input
+            id="taskInput"
+            type="text"
+            placeholder="Например: проверить Djarvis"
+            maxlength="500"
+            required
+          >
+          <button type="submit">Добавить</button>
+        </div>
+      </form>
+
+      <p id="emptyTasks" class="muted">Задач пока нет.</p>
+      <ul id="taskList" aria-label="Список задач"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Память помощника</h2>
+      <label for="memory">
+        Напиши, что помощнику нужно о тебе знать:
+      </label>
+      <textarea
+        id="memory"
+        placeholder="Например: объясняй мне всё простыми словами и по шагам."
+      ></textarea>
+      <button id="saveMemory" type="button" class="spacing">
+        Сохранить память
+      </button>
+      <p class="muted">
+        Пока это записная книжка: ИИ ещё не использует эти сведения.
+        Не сохраняй здесь пароли и секретные ключи.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>Резервная копия</h2>
+      <p class="muted">
+        Очистка данных браузера может удалить задачи и память.
+        Скачивай резервную копию, чтобы их не потерять.
+        Файл копии не зашифрован — храни его в безопасном месте.
+      </p>
+
+      <div class="row">
+        <button id="exportData" type="button">
+          Скачать копию
+        </button>
+        <button id="importData" type="button" class="secondary">
+          Восстановить из копии
+        </button>
+      </div>
+
+      <input
+        id="backupFile"
+        type="file"
+        accept=".json,application/json"
+        hidden
+      >
+    </section>
+  </main>
+
+  <script>
+    "use strict";
+
+    const STORAGE_KEY = "djarvis-data-v1";
+    const byId = id => document.getElementById(id);
+
+    let state = {
+      version: 1,
+      tasks: [],
+      memory: ""
+    };
+
+    function notify(text, error = false) {
+      byId("status").textContent = text;
+      byId("status").classList.toggle("error", error);
+    }
+
+    function validData(value) {
+      return (
+        value !== null &&
+        typeof value === "object" &&
+        value.version === 1 &&
+        typeof value.memory === "string" &&
+        Array.isArray(value.tasks) &&
+        value.tasks.every(task =>
+          task !== null &&
+          typeof task === "object" &&
+          typeof task.id === "string" &&
+          typeof task.text === "string" &&
+          typeof task.done === "boolean"
+        )
+      );
+    }
+
+    function save() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        return true;
+      } catch {
+        notify(
+          "Браузер не смог сохранить данные. Скачай резервную копию.",
+          true
+        );
+        return false;
+      }
+    }
+
+    function renderTasks() {
+      const list = byId("taskList");
+      list.replaceChildren();
+      byId("emptyTasks").hidden = state.tasks.length > 0;
+
+      state.tasks.forEach(task => {
+        const item = document.createElement("li");
+        item.className = task.done ? "task done" : "task";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = task.done;
+        checkbox.setAttribute(
+          "aria-label",
+          "Отметить выполнение: " + task.text
+        );
+
+        checkbox.addEventListener("change", () => {
+          task.done = checkbox.checked;
+          if (save()) notify("Статус задачи сохранён.");
+          renderTasks();
+        });
+
+        const text = document.createElement("span");
+        text.textContent = task.text;
+
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "secondary";
+        edit.textContent = "Изменить";
+
+        edit.addEventListener("click", () => {
+          const updated = prompt("Измени текст задачи:", task.text);
+          if (updated === null || !updated.trim()) return;
+
+          if (updated.trim().length > 500) {
+            notify("В задаче должно быть не больше 500 символов.", true);
+            return;
+          }
+
+          task.text = updated.trim();
+          if (save()) notify("Задача изменена.");
+          renderTasks();
+        });
+
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "danger";
+        remove.textContent = "Удалить";
+
+        remove.addEventListener("click", () => {
+          if (!confirm("Удалить эту задачу?")) return;
+          state.tasks = state.tasks.filter(entry => entry !== task);
+          if (save()) notify("Задача удалена.");
+          renderTasks();
+        });
+
+        item.append(checkbox, text, edit, remove);
+        list.append(item);
+      });
+    }
+
+    byId("taskForm").addEventListener("submit", event => {
+      event.preventDefault();
+      const text = byId("taskInput").value.trim();
+      if (!text) return;
+
+      state.tasks.push({
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2),
+        text,
+        done: false
+      });
+
+      if (save()) notify("Задача добавлена и сохранена.");
+      byId("taskInput").value = "";
+      renderTasks();
+      byId("taskInput").focus();
+    });
+
+    byId("saveMemory").addEventListener("click", () => {
+      state.memory = byId("memory").value;
+      if (save()) notify("Память сохранена на этом устройстве.");
+    });
+
+    byId("exportData").addEventListener("click", () => {
+      state.memory = byId("memory").value;
+
+      const blob = new Blob(
+        [JSON.stringify(state, null, 2)],
+        { type: "application/json" }
+      );
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download =
+        "djarvis-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+
+      document.body.append(link);
+      link.click();
+      link.remove();
+
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      notify("Копия подготовлена. Проверь загрузки браузера.");
+    });
+
+    byId("importData").addEventListener("click", () => {
+      byId("backupFile").click();
+    });
+
+    byId("backupFile").addEventListener("change", async event => {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      try {
+        const imported = JSON.parse(await file.text());
+
+        if (!validData(imported)) {
+          throw new Error("Неверный формат копии");
+        }
+
+        const approved = confirm(
+          "Заменить текущие задачи и память данными из этой копии?"
+        );
+        if (!approved) return;
+
+        state = imported;
+        byId("memory").value = state.memory;
+        renderTasks();
+
+        if (save()) notify("Данные восстановлены и сохранены.");
+      } catch {
+        notify(
+          "Не удалось прочитать копию. Выбери JSON-файл, скачанный из Djarvis.",
+          true
+        );
+      } finally {
+        event.target.value = "";
+      }
+    });
+
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+
+      if (stored !== null) {
+        const parsed = JSON.parse(stored);
+        if (!validData(parsed)) throw new Error("Неверные данные");
+        state = parsed;
+      }
+    } catch {
+      notify(
+        "Не удалось прочитать сохранённые данные. " +
+        "Если здесь уже были важные записи, не добавляй новые — " +
+        "сначала проверь резервную копию.",
+        true
+      );
+    }
+
+    byId("memory").value = state.memory;
+    renderTasks();
+  </script>
+</body>
+</html>
